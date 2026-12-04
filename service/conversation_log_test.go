@@ -10,12 +10,14 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/conversation_log_setting"
-	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -864,4 +866,60 @@ func sessionCandidateForMessages(messages []SessionMessage) sessionCandidate {
 		Signature:  sessionSignature(trajectory),
 		Messages:   messageSignatureList(messages),
 	}
+}
+
+// The upstream merge moved protocol DTOs into relaykit and replaced loose usage
+// metadata maps with LogOther. Exercise the real capture-to-database boundary.
+func TestRecordConversationLogPreservesRelaykitPayloadAndScopedUsage(t *testing.T) {
+	setupConversationExportJobTestDB(t)
+	restoreConversationLogTestSettings(t)
+	previousConfigured := common.ConversationLogStoreConfigured
+	common.ConversationLogStoreConfigured = true
+	t.Cleanup(func() { common.ConversationLogStoreConfigured = previousConfigured })
+	updateConversationLogTestSettings(t, map[string]string{
+		"capture_enabled": "true", "async_write_enabled": "false",
+	})
+
+	const requestBody = `{"model":"gpt-5","input":"hello"}`
+	const responseBody = `{"id":"resp-test","object":"response","model":"gpt-5","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(requestBody))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.Header.Set("X-Session-Id", "merge-session")
+	c.Set(common.RequestIdKey, "merge-request")
+	info := &relaycommon.RelayInfo{
+		UserId: 7, TokenId: 9, RelayFormat: types.RelayFormatOpenAIResponses,
+		RequestURLPath: "/v1/responses", UsingGroup: "default",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelId: 3, UpstreamModelName: "gpt-5",
+			ChannelOtherSettings: dto.ChannelOtherSettings{ConversationLogEnabled: true},
+		},
+	}
+	StartConversationCapture(c, info)
+	require.NotNil(t, info.ConversationCapture)
+	t.Cleanup(func() { ReleaseConversationCapture(c); common.CleanupBodyStorage(c) })
+	relaycommon.SetConversationUpstreamRequest(info, []byte(requestBody))
+	info.ConversationCapture.AppendUpstreamResponseBody([]byte(responseBody))
+	other := model.NewLogOther()
+	other.SetPublic("billing_mode", "tiered_expr")
+	other.SetAdmin("channel_id", 3)
+	other.SetRoot("source", "merge-test")
+	RecordConversationLogAfterConsume(c, info, textQuotaSummary{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2},
+		&dto.Usage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}, "gpt-5", other)
+
+	var rows []model.ConversationLog
+	require.NoError(t, model.LOG_DB.Find(&rows).Error)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "merge-session", rows[0].SessionId)
+	assert.Equal(t, "merge-request", rows[0].RequestId)
+	assert.Equal(t, "openai", rows[0].Provider)
+	assert.JSONEq(t, requestBody, rows[0].RequestBody)
+	assert.JSONEq(t, responseBody, rows[0].ResponseBody)
+	var usage map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(rows[0].UsageJSON, &usage))
+	metadata, ok := usage["other"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "tiered_expr", metadata["billing_mode"])
+	assert.Equal(t, map[string]any{"channel_id": float64(3)}, metadata["admin_info"])
+	assert.Equal(t, map[string]any{"source": "merge-test"}, metadata["root_info"])
 }

@@ -984,7 +984,7 @@ func TestConversationLogAsyncWriterRejectsQueueOverMemoryBudget(t *testing.T) {
 }
 
 func TestBuildConversationExportBatchRecommendationSQLiteLimitsMarkDelete(t *testing.T) {
-	restoreDBFlags := setConversationExportRecommendationDBFlags(true, false, false)
+	restoreDBFlags := setConversationExportRecommendationDBTypes(common.DatabaseTypeSQLite)
 	defer restoreDBFlags()
 	t.Setenv("LOG_SQL_DSN", "")
 
@@ -1002,7 +1002,7 @@ func TestBuildConversationExportBatchRecommendationSQLiteLimitsMarkDelete(t *tes
 }
 
 func TestBuildConversationExportBatchRecommendationLargeRecordBody(t *testing.T) {
-	restoreDBFlags := setConversationExportRecommendationDBFlags(false, true, false)
+	restoreDBFlags := setConversationExportRecommendationDBTypes(common.DatabaseTypeMySQL)
 	defer restoreDBFlags()
 	t.Setenv("LOG_SQL_DSN", "")
 
@@ -1021,20 +1021,12 @@ func TestBuildConversationExportBatchRecommendationLargeRecordBody(t *testing.T)
 	require.Equal(t, 3000, recommendation.DeleteBatchSize)
 }
 
-func setConversationExportRecommendationDBFlags(sqlite, mysql, postgres bool) func() {
-	previousSQLite := common.UsingSQLite
-	previousMySQL := common.UsingMySQL
-	previousPostgreSQL := common.UsingPostgreSQL
-	previousLogSQLType := common.LogSqlType
-	common.UsingSQLite = sqlite
-	common.UsingMySQL = mysql
-	common.UsingPostgreSQL = postgres
-	common.LogSqlType = common.DatabaseTypeSQLite
+func setConversationExportRecommendationDBTypes(mainType common.DatabaseType) func() {
+	previousMain := common.MainDatabaseType()
+	previousLog := common.LogDatabaseType()
+	common.SetDatabaseTypes(mainType, common.DatabaseTypeSQLite)
 	return func() {
-		common.UsingSQLite = previousSQLite
-		common.UsingMySQL = previousMySQL
-		common.UsingPostgreSQL = previousPostgreSQL
-		common.LogSqlType = previousLogSQLType
+		common.SetDatabaseTypes(previousMain, previousLog)
 	}
 }
 
