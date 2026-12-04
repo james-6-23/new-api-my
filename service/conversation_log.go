@@ -15,12 +15,12 @@ import (
 	"unicode"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/conversation_log_setting"
-	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -259,7 +259,7 @@ func isConversationLogRelayFormat(format types.RelayFormat) bool {
 	}
 }
 
-func RecordConversationLogAfterConsume(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, summary textQuotaSummary, usage *dto.Usage, logModel string, other map[string]interface{}) {
+func RecordConversationLogAfterConsume(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, summary textQuotaSummary, usage *dto.Usage, logModel string, other *model.LogOther) {
 	if ctx == nil || relayInfo == nil || relayInfo.ConversationCapture == nil {
 		return
 	}

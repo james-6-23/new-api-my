@@ -12,7 +12,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -29,15 +28,30 @@ func TestPartitionIntegration(t *testing.T) {
 	if dsn == "" {
 		t.Skip("PG_TEST_DSN not set")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	// Exercise the same migration dialector and connection options as startup.
+	db, _, err := chooseDB("PG_TEST_DSN", true)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql DB: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	previousLogDB := LOG_DB
+	previousLogType := common.LogDatabaseType()
+	previousStoreConfigured := common.ConversationLogStoreConfigured
+	previousPartitioningEnabled := common.ConversationLogPartitioningEnabled
+	t.Cleanup(func() {
+		LOG_DB = previousLogDB
+		common.SetLogDatabaseType(previousLogType)
+		common.ConversationLogStoreConfigured = previousStoreConfigured
+		common.ConversationLogPartitioningEnabled = previousPartitioningEnabled
+	})
 
 	// Wire the package globals/flags the partition code reads.
 	LOG_DB = db
-	common.LogSqlType = common.DatabaseTypePostgreSQL
-	common.UsingPostgreSQL = true
+	common.SetLogDatabaseType(common.DatabaseTypePostgreSQL)
 	common.ConversationLogStoreConfigured = true
 	common.ConversationLogPartitioningEnabled = true
 

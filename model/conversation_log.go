@@ -1001,7 +1001,7 @@ func TrimConversationLogsByStorageLimit(ctx context.Context, maxBytes int64, bat
 // It is used to decide whether a VACUUM FULL is worth its exclusive lock.
 // Returns (ratio, liveBytesEstimate, ok). ok is false on non-PG or query error.
 func conversationLogTableBloatRatio() (float64, bool) {
-	if !common.UsingPostgreSQL && common.LogSqlType != common.DatabaseTypePostgreSQL {
+	if !common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
 		return 0, false
 	}
 	type bloatRow struct {
@@ -1047,7 +1047,7 @@ func conversationLogTableBloatRatio() (float64, bool) {
 // high-volume deployments must use partition + DROP PARTITION instead. No-op on
 // SQLite/MySQL. Returns (ran, error).
 func VacuumFullConversationLogsIfBloated(minBloatRatio float64, maxTableBytes int64) (bool, error) {
-	if !common.UsingPostgreSQL && common.LogSqlType != common.DatabaseTypePostgreSQL {
+	if !common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
 		return false, nil
 	}
 	ratio, ok := conversationLogTableBloatRatio()

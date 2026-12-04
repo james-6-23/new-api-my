@@ -38,7 +38,7 @@ const conversationLogPartitionPrefix = "conversation_logs_p_"
 // setting, because the table must be created partitioned before DB settings
 // load.
 func conversationLogPartitioningActive() bool {
-	if common.LogSqlType != common.DatabaseTypePostgreSQL && !common.UsingPostgreSQL {
+	if !common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
 		return false
 	}
 	if !common.ConversationLogStoreConfigured {
